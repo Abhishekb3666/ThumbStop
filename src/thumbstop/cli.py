@@ -1,4 +1,5 @@
 import argparse
+import csv
 import json
 import sys
 
@@ -39,6 +40,41 @@ def print_crowd(r, alts=()):
             print(f"  [{a['score']:>3}] skip {a['skip_rate']:.0%}  {'(current) ' if a['current'] else ''}{a['hook']}")
 
 
+_REPORT_GROUPS = ("age", "user_type", "audience")
+
+
+def print_crowd_csv(r):
+    writer = csv.DictWriter(sys.stdout, fieldnames=["segment", "label", "n", "score", *r.metrics],
+                            lineterminator="\n")
+    writer.writeheader()
+    writer.writerow({"segment": "overall", "n": r.n, "score": r.score, **r.metrics})
+    for group in _REPORT_GROUPS:
+        for label, values in r.segments[group].items():
+            writer.writerow({"segment": group, "label": label, **values})
+
+
+def print_crowd_md(r):
+    print(f"## Score: {r.score}/100 ({r.tier})\n")
+    print("| Metric | Value |")
+    print("| --- | ---: |")
+    for name, value in r.metrics.items():
+        shown = f"{value:g} s" if name == "avg_watch_seconds" else f"{value:.2%}"
+        print(f"| {name.replace('_', ' ')} | {shown} |")
+
+    for group in _REPORT_GROUPS:
+        print(f"\n### By {group.replace('_', ' ')}\n")
+        rows = r.segments[group]
+        if not rows:
+            print("No segments large enough to report.")
+            continue
+        rates = [key for key in next(iter(rows.values())) if key != "n"]
+        print("| Segment | n | " + " | ".join(key.replace("_", " ") for key in rates) + " |")
+        print("| --- |" + " ---: |" * (len(rates) + 1))
+        for label, values in rows.items():
+            cells = " | ".join(f"{values[key]:.2%}" for key in rates)
+            print(f"| {label} | {values['n']} | {cells} |")
+
+
 def main(argv=None):
     try:
         _main(argv)
@@ -71,7 +107,9 @@ def _main(argv=None):
     c.add_argument("--followers", type=float, default=0.25, help="share of the crowd that already follows you")
     c.add_argument("--seed", type=int, default=7)
     c.add_argument("--hooks", action="store_true", help="LLM writes alternative hooks, the crowd re-scores each")
-    c.add_argument("--json", action="store_true")
+    output = c.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true")
+    output.add_argument("--format", choices=("md", "csv"), help="export scores, metrics and segment tables")
     c.add_argument("--save", metavar="NAME", help="remember this prediction for calibration")
     sub.add_parser("packs", help="list niche persona packs")
     t = sub.add_parser("trends", help="what is trending in your niche + hook ideas")
@@ -135,6 +173,8 @@ def _main(argv=None):
         for e in errs:
             print("warning:", e)
     elif args.cmd == "crowd":
+        if args.format and args.hooks:
+            c.error("--hooks requires text or --json output")
         content = C.load(args.input, args.kind, args.caption, args.topics, args.niche)
         kw = dict(platform=args.platform, n=args.audience, followers=args.followers, seed=args.seed, niche=args.niche)
         r = crowd.run(content, **kw)
@@ -149,6 +189,10 @@ def _main(argv=None):
                 print("note: --hooks needs `pip install thumbstop[llm]` and ANTHROPIC_API_KEY (or the call failed)", file=sys.stderr)
         if args.json:
             print(json.dumps({**r.__dict__, "hook_ranking": alts}, indent=2))
+        elif args.format == "md":
+            print_crowd_md(r)
+        elif args.format == "csv":
+            print_crowd_csv(r)
         else:
             print_crowd(r, alts)
     elif args.cmd == "packs":

@@ -1,3 +1,5 @@
+import csv
+import io
 import json
 
 import pytest
@@ -107,6 +109,46 @@ def test_cli_crowd(tmp_path, monkeypatch, capsys):
     assert "CROWD SCORE" in out and "skip rate" in out and "By age" in out
     main(["crowd", str(f), "--kind", "reel", "-n", "300", "--json"])
     assert json.loads(capsys.readouterr().out)["kind"] == "reel"
+
+
+def test_crowd_exports(tmp_path, monkeypatch, capsys):
+    from thumbstop.cli import main
+    monkeypatch.setenv("THUMBSTOP_HOME", str(tmp_path))
+    post = tmp_path / "post.txt"
+    post.write_text(GOOD)
+    args = ["crowd", str(post), "--kind", "reel", "-n", "500"]
+
+    def output(*flags):
+        main(args + list(flags))
+        return capsys.readouterr().out
+
+    report = json.loads(output("--json"))
+    rows = list(csv.DictReader(io.StringIO(output("--format", "csv"))))
+    total = rows.pop(0)
+    assert total["segment"] == "overall" and int(total["score"]) == report["score"]
+    assert int(total["n"]) == 500
+    md = output("--format", "md")
+    assert f"Score: {report['score']}/100" in md
+    for name, value in report["metrics"].items():
+        assert float(total[name]) == value
+        shown = f"{value:g} s" if name == "avg_watch_seconds" else f"{value:.2%}"
+        assert f"| {name.replace('_', ' ')} | {shown} |" in md
+
+    expected = {(group, label): values for group in ("age", "user_type", "audience")
+                for label, values in report["segments"][group].items()}
+    assert len(rows) == len(expected)
+    for row in rows:
+        values = expected.pop((row["segment"], row["label"]))
+        assert all(float(row[k]) == v for k, v in values.items())
+        assert row["score"] == "" and row["avg_watch_seconds"] == ""
+        assert f"| {row['label']} | {values['n']} |" in md
+    assert not expected
+    for group in ("age", "user type", "audience"):
+        assert f"### By {group}" in md
+
+    with pytest.raises(SystemExit) as exc:
+        output("--json", "--format", "csv")
+    assert exc.value.code == 2
 
 
 def test_web_crowd_api(tmp_path, monkeypatch):

@@ -31,6 +31,16 @@ thumbstop crowd post.json                                     # spec: {"kind","s
 thumbstop crowd post.txt --kind text --platform linkedin -n 5000 --followers 0.1
 thumbstop crowd reel.txt --kind reel --hooks                  # LLM writes hooks, the same crowd re-scores each
 ```
+For a report you can paste or open in a spreadsheet:
+```sh
+thumbstop crowd post.txt --kind text --format md > report.md
+thumbstop crowd post.txt --kind text --format csv > report.csv
+```
+Both exports include the score, all overall metrics and breakdowns by age, user type and audience.
+CSV starts with an `overall` row, then one row per segment. Rates are fractions; blank cells
+mean the metric isn't calculated for that segment. Omit `--format` for the terminal report
+or use `--json` for the full data. Hook rankings (`--hooks`) require terminal or JSON output.
+
 Reports skip rate, 3s hold, retention curve (or reach per slide), watch %, completion, replays, likes, comments, shares, saves, profile visits, follows, link clicks, not-interested, engagement, with +/- error bars and tables by age, user type, and followers vs cold feed. The score compares your post to a neutral average post of the same kind, topic and length shown to the same crowd (50 = average).
 The population priors in `demographics.py` are assumptions, not measured data: use results to compare drafts and find weak segments, and run `calibrate` against your real numbers.
 
